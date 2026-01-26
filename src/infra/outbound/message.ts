@@ -40,6 +40,13 @@ type MessageSendParams = {
   accountId?: string;
   dryRun?: boolean;
   bestEffort?: boolean;
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+    accuracy?: number;
+  };
   deps?: OutboundSendDeps;
   cfg?: ClawdbotConfig;
   gateway?: MessageGatewayOptions;
@@ -169,6 +176,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       deps: params.deps,
       bestEffort: params.bestEffort,
       abortSignal: params.abortSignal,
+      location: params.location,
       mirror: params.mirror
         ? {
             ...params.mirror,

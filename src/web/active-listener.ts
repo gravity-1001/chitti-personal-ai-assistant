@@ -14,6 +14,13 @@ export type ActiveWebListener = {
     mediaBuffer?: Buffer,
     mediaType?: string,
     options?: ActiveWebSendOptions,
+    location?: {
+      latitude: number;
+      longitude: number;
+      name?: string;
+      address?: string;
+      accuracy?: number;
+    },
   ) => Promise<{ messageId: string }>;
   sendPoll: (to: string, poll: PollInput) => Promise<{ messageId: string }>;
   sendReaction: (

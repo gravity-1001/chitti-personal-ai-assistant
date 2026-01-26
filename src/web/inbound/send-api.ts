@@ -17,10 +17,29 @@ export function createWebSendApi(params: {
       mediaBuffer?: Buffer,
       mediaType?: string,
       sendOptions?: ActiveWebSendOptions,
+      location?: {
+        latitude: number;
+        longitude: number;
+        name?: string;
+        address?: string;
+        accuracy?: number;
+      },
     ): Promise<{ messageId: string }> => {
       const jid = toWhatsappJid(to);
       let payload: AnyMessageContent;
-      if (mediaBuffer && mediaType) {
+
+      // Location messages take precedence
+      if (location) {
+        payload = {
+          location: {
+            degreesLatitude: location.latitude,
+            degreesLongitude: location.longitude,
+            name: location.name,
+            address: location.address,
+            accuracyInMeters: location.accuracy,
+          },
+        };
+      } else if (mediaBuffer && mediaType) {
         if (mediaType.startsWith("image/")) {
           payload = {
             image: mediaBuffer,

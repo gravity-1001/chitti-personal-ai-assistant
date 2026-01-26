@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { BLUEBUBBLES_GROUP_ACTIONS } from "../../channels/plugins/bluebubbles-actions.js";
 import {
   listChannelMessageActions,
   supportsChannelMessageButtons,
@@ -8,17 +9,16 @@ import {
   CHANNEL_MESSAGE_ACTION_NAMES,
   type ChannelMessageActionName,
 } from "../../channels/plugins/types.js";
-import { BLUEBUBBLES_GROUP_ACTIONS } from "../../channels/plugins/bluebubbles-actions.js";
 import type { ClawdbotConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../../gateway/protocol/client-info.js";
-import { normalizeTargetForProvider } from "../../infra/outbound/target-normalization.js";
 import { getToolResult, runMessageAction } from "../../infra/outbound/message-action-runner.js";
-import { resolveSessionAgentId } from "../agent-scope.js";
+import { normalizeTargetForProvider } from "../../infra/outbound/target-normalization.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
-import { channelTargetSchema, channelTargetsSchema, stringEnum } from "../schema/typebox.js";
-import { listChannelSupportedActions } from "../channel-tools.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
+import { resolveSessionAgentId } from "../agent-scope.js";
+import { listChannelSupportedActions } from "../channel-tools.js";
+import { channelTargetSchema, channelTargetsSchema, stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam } from "./common.js";
 
@@ -42,7 +42,9 @@ function buildSendSchema(options: { includeButtons: boolean; includeCards: boole
       }),
     ),
     effect: Type.Optional(
-      Type.String({ description: "Alias for effectId (e.g., invisible-ink, balloons)." }),
+      Type.String({
+        description: "Alias for effectId (e.g., invisible-ink, balloons).",
+      }),
     ),
     media: Type.Optional(Type.String()),
     filename: Type.Optional(Type.String()),
@@ -61,6 +63,33 @@ function buildSendSchema(options: { includeButtons: boolean; includeCards: boole
     asVoice: Type.Optional(Type.Boolean()),
     bestEffort: Type.Optional(Type.Boolean()),
     gifPlayback: Type.Optional(Type.Boolean()),
+    latitude: Type.Optional(
+      Type.Number({
+        description:
+          "Latitude for location message (required with longitude for native WhatsApp location pin).",
+      }),
+    ),
+    longitude: Type.Optional(
+      Type.Number({
+        description:
+          "Longitude for location message (required with latitude for native WhatsApp location pin).",
+      }),
+    ),
+    locationName: Type.Optional(
+      Type.String({
+        description: "Optional name for location message (e.g., 'Home', 'Office').",
+      }),
+    ),
+    locationAddress: Type.Optional(
+      Type.String({
+        description: "Optional address text for location message.",
+      }),
+    ),
+    locationAccuracy: Type.Optional(
+      Type.Number({
+        description: "Optional accuracy in meters for location message.",
+      }),
+    ),
     buttons: Type.Optional(
       Type.Array(
         Type.Array(
@@ -123,7 +152,9 @@ function buildPollSchema() {
 function buildChannelTargetSchema() {
   return {
     channelId: Type.Optional(
-      Type.String({ description: "Channel id filter (search/thread list/event create)." }),
+      Type.String({
+        description: "Channel id filter (search/thread list/event create).",
+      }),
     ),
     channelIds: Type.Optional(
       Type.Array(Type.String({ description: "Channel id filter (repeatable)." })),
@@ -386,7 +417,10 @@ export function createMessageTool(options?: MessageToolOptions): AnyAgentTool {
         gateway,
         toolContext,
         agentId: options?.agentSessionKey
-          ? resolveSessionAgentId({ sessionKey: options.agentSessionKey, config: cfg })
+          ? resolveSessionAgentId({
+              sessionKey: options.agentSessionKey,
+              config: cfg,
+            })
           : undefined,
         abortSignal: signal,
       });

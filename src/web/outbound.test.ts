@@ -39,7 +39,14 @@ describe("web outbound", () => {
       toJid: "1555@s.whatsapp.net",
     });
     expect(sendComposingTo).toHaveBeenCalledWith("+1555");
-    expect(sendMessage).toHaveBeenCalledWith("+1555", "hi", undefined, undefined);
+    expect(sendMessage).toHaveBeenCalledWith(
+      "+1555",
+      "hi",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
   });
 
   it("throws a helpful error when no active listener exists", async () => {
@@ -71,6 +78,8 @@ describe("web outbound", () => {
       "voice note",
       buf,
       "audio/ogg; codecs=opus",
+      undefined,
+      undefined,
     );
   });
 
@@ -85,7 +94,14 @@ describe("web outbound", () => {
       verbose: false,
       mediaUrl: "/tmp/video.mp4",
     });
-    expect(sendMessage).toHaveBeenLastCalledWith("+1555", "clip", buf, "video/mp4");
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      "+1555",
+      "clip",
+      buf,
+      "video/mp4",
+      undefined,
+      undefined,
+    );
   });
 
   it("marks gif playback for video when requested", async () => {
@@ -100,9 +116,17 @@ describe("web outbound", () => {
       mediaUrl: "/tmp/anim.mp4",
       gifPlayback: true,
     });
-    expect(sendMessage).toHaveBeenLastCalledWith("+1555", "gif", buf, "video/mp4", {
-      gifPlayback: true,
-    });
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      "+1555",
+      "gif",
+      buf,
+      "video/mp4",
+      {
+        gifPlayback: true,
+        accountId: undefined,
+      },
+      undefined,
+    );
   });
 
   it("maps image with caption", async () => {
@@ -116,7 +140,14 @@ describe("web outbound", () => {
       verbose: false,
       mediaUrl: "/tmp/pic.jpg",
     });
-    expect(sendMessage).toHaveBeenLastCalledWith("+1555", "pic", buf, "image/jpeg");
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      "+1555",
+      "pic",
+      buf,
+      "image/jpeg",
+      undefined,
+      undefined,
+    );
   });
 
   it("maps other kinds to document with filename", async () => {
@@ -131,7 +162,36 @@ describe("web outbound", () => {
       verbose: false,
       mediaUrl: "/tmp/file.pdf",
     });
-    expect(sendMessage).toHaveBeenLastCalledWith("+1555", "doc", buf, "application/pdf");
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      "+1555",
+      "doc",
+      buf,
+      "application/pdf",
+      undefined,
+      undefined,
+    );
+  });
+
+  it("sends location via active listener", async () => {
+    const location = {
+      latitude: 33.538368,
+      longitude: -7.760028,
+      name: "Home",
+      address: "Some Address",
+      accuracy: 12,
+    };
+    await sendMessageWhatsApp("+1555", "pin", {
+      verbose: false,
+      location,
+    });
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      "+1555",
+      "pin",
+      undefined,
+      undefined,
+      undefined,
+      location,
+    );
   });
 
   it("sends polls via active listener", async () => {

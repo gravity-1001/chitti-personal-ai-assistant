@@ -10,6 +10,10 @@ import { loadChannelOutboundAdapter } from "../../channels/plugins/outbound/load
 import type { ChannelOutboundAdapter } from "../../channels/plugins/types.js";
 import type { ClawdbotConfig } from "../../config/config.js";
 import { resolveMarkdownTableMode } from "../../config/markdown-tables.js";
+import {
+  appendAssistantMessageToSessionTranscript,
+  resolveMirroredTranscriptText,
+} from "../../config/sessions.js";
 import type { sendMessageDiscord } from "../../discord/send.js";
 import type { sendMessageIMessage } from "../../imessage/send.js";
 import { markdownToSignalTextChunks, type SignalTextStyleRange } from "../../signal/format.js";
@@ -17,21 +21,22 @@ import { sendMessageSignal } from "../../signal/send.js";
 import type { sendMessageSlack } from "../../slack/send.js";
 import type { sendMessageTelegram } from "../../telegram/send.js";
 import type { sendMessageWhatsApp } from "../../web/outbound.js";
-import {
-  appendAssistantMessageToSessionTranscript,
-  resolveMirroredTranscriptText,
-} from "../../config/sessions.js";
 import type { NormalizedOutboundPayload } from "./payloads.js";
 import { normalizeReplyPayloadsForDelivery } from "./payloads.js";
 import type { OutboundChannel } from "./targets.js";
 
-export type { NormalizedOutboundPayload } from "./payloads.js";
 export { normalizeOutboundPayloads } from "./payloads.js";
+export type { NormalizedOutboundPayload } from "./payloads.js";
 
 type SendMatrixMessage = (
   to: string,
   text: string,
-  opts?: { mediaUrl?: string; replyToId?: string; threadId?: string; timeoutMs?: number },
+  opts?: {
+    mediaUrl?: string;
+    replyToId?: string;
+    threadId?: string;
+    timeoutMs?: number;
+  },
 ) => Promise<{ messageId: string; roomId: string }>;
 
 export type OutboundSendDeps = {
@@ -186,6 +191,13 @@ export async function deliverOutboundPayloads(params: {
   gifPlayback?: boolean;
   abortSignal?: AbortSignal;
   bestEffort?: boolean;
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+    accuracy?: number;
+  };
   onError?: (err: unknown, payload: NormalizedOutboundPayload) => void;
   onPayload?: (payload: NormalizedOutboundPayload) => void;
   mirror?: {
@@ -282,7 +294,9 @@ export async function deliverOutboundPayloads(params: {
         ? markdownToSignalTextChunks(text, Number.POSITIVE_INFINITY, {
             tableMode: signalTableMode,
           })
-        : markdownToSignalTextChunks(text, textLimit, { tableMode: signalTableMode });
+        : markdownToSignalTextChunks(text, textLimit, {
+            tableMode: signalTableMode,
+          });
     if (signalChunks.length === 0 && text) {
       signalChunks = [{ text, styles: [] }];
     }
@@ -312,6 +326,92 @@ export async function deliverOutboundPayloads(params: {
     };
   };
   const normalizedPayloads = normalizeReplyPayloadsForDelivery(payloads);
+
+  // Special handling for WhatsApp location messages
+  if (channel === "whatsapp" && params.location && deps?.sendWhatsApp) {
+    const firstPayload = normalizedPayloads[0];
+    const hasMedia = (firstPayload?.mediaUrls?.length ?? 0) > 0 || firstPayload?.mediaUrl;
+    // Only send location if there's no media (location messages are standalone)
+    if (!hasMedia) {
+      const text = firstPayload?.text ?? "";
+      try {
+        throwIfAborted(abortSignal);
+        const result = await deps.sendWhatsApp(to, text, {
+          verbose: false,
+          accountId: accountId ?? undefined,
+          location: params.location,
+        });
+        results.push({
+          channel: "whatsapp",
+          ...result,
+        });
+        // If there are more payloads, continue processing them
+        if (normalizedPayloads.length > 1) {
+          const remainingPayloads = normalizedPayloads.slice(1);
+          for (const payload of remainingPayloads) {
+            const payloadSummary: NormalizedOutboundPayload = {
+              text: payload.text ?? "",
+              mediaUrls: payload.mediaUrls ?? (payload.mediaUrl ? [payload.mediaUrl] : []),
+              channelData: payload.channelData,
+            };
+            try {
+              throwIfAborted(abortSignal);
+              params.onPayload?.(payloadSummary);
+              if (handler.sendPayload && payload.channelData) {
+                results.push(await handler.sendPayload(payload));
+                continue;
+              }
+              if (payloadSummary.mediaUrls.length === 0) {
+                if (isSignalChannel) {
+                  await sendSignalTextChunks(payloadSummary.text);
+                } else {
+                  await sendTextChunks(payloadSummary.text);
+                }
+                continue;
+              }
+              let first = true;
+              for (const url of payloadSummary.mediaUrls) {
+                throwIfAborted(abortSignal);
+                const caption = first ? payloadSummary.text : "";
+                first = false;
+                if (isSignalChannel) {
+                  results.push(await sendSignalMedia(caption, url));
+                } else {
+                  results.push(await handler.sendMedia(caption, url));
+                }
+              }
+            } catch (err) {
+              if (!params.bestEffort) throw err;
+              params.onError?.(err, payloadSummary);
+            }
+          }
+        }
+        if (params.mirror && results.length > 0) {
+          const mirrorText = resolveMirroredTranscriptText({
+            text: params.mirror.text,
+            mediaUrls: params.mirror.mediaUrls,
+          });
+          if (mirrorText) {
+            await appendAssistantMessageToSessionTranscript({
+              agentId: params.mirror.agentId,
+              sessionKey: params.mirror.sessionKey,
+              text: mirrorText,
+            });
+          }
+        }
+        return results;
+      } catch (err) {
+        if (!params.bestEffort) throw err;
+        params.onError?.(err, {
+          text: "",
+          mediaUrls: [],
+          channelData: undefined,
+        });
+        return results;
+      }
+    }
+  }
+
   for (const payload of normalizedPayloads) {
     const payloadSummary: NormalizedOutboundPayload = {
       text: payload.text ?? "",

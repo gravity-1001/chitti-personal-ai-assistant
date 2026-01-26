@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { getChildLogger } from "../logging/logger.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
-import { normalizePollInput, type PollInput } from "../polls.js";
-import { toWhatsappJid } from "../utils.js";
 import { loadConfig } from "../config/config.js";
 import { resolveMarkdownTableMode } from "../config/markdown-tables.js";
+import { getChildLogger } from "../logging/logger.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { convertMarkdownTables } from "../markdown/tables.js";
+import { normalizePollInput, type PollInput } from "../polls.js";
+import { toWhatsappJid } from "../utils.js";
 import { type ActiveWebSendOptions, requireActiveWebListener } from "./active-listener.js";
 import { loadWebMedia } from "./media.js";
 
@@ -20,6 +20,13 @@ export async function sendMessageWhatsApp(
     mediaUrl?: string;
     gifPlayback?: boolean;
     accountId?: string;
+    location?: {
+      latitude: number;
+      longitude: number;
+      name?: string;
+      address?: string;
+      accuracy?: number;
+    };
   },
 ): Promise<{ messageId: string; toJid: string }> {
   let text = body;
@@ -63,8 +70,11 @@ export async function sendMessageWhatsApp(
         text = caption ?? "";
       }
     }
-    outboundLog.info(`Sending message -> ${jid}${options.mediaUrl ? " (media)" : ""}`);
-    logger.info({ jid, hasMedia: Boolean(options.mediaUrl) }, "sending message");
+    const hasLocation = Boolean(options.location);
+    outboundLog.info(
+      `Sending message -> ${jid}${options.mediaUrl ? " (media)" : ""}${hasLocation ? " (location)" : ""}`,
+    );
+    logger.info({ jid, hasMedia: Boolean(options.mediaUrl), hasLocation }, "sending message");
     await active.sendComposingTo(to);
     const hasExplicitAccountId = Boolean(options.accountId?.trim());
     const accountId = hasExplicitAccountId ? resolvedAccountId : undefined;
@@ -76,14 +86,14 @@ export async function sendMessageWhatsApp(
           }
         : undefined;
     const result = sendOptions
-      ? await active.sendMessage(to, text, mediaBuffer, mediaType, sendOptions)
-      : await active.sendMessage(to, text, mediaBuffer, mediaType);
+      ? await active.sendMessage(to, text, mediaBuffer, mediaType, sendOptions, options.location)
+      : await active.sendMessage(to, text, mediaBuffer, mediaType, undefined, options.location);
     const messageId = (result as { messageId?: string })?.messageId ?? "unknown";
     const durationMs = Date.now() - startedAt;
     outboundLog.info(
-      `Sent message ${messageId} -> ${jid}${options.mediaUrl ? " (media)" : ""} (${durationMs}ms)`,
+      `Sent message ${messageId} -> ${jid}${options.mediaUrl ? " (media)" : ""}${hasLocation ? " (location)" : ""} (${durationMs}ms)`,
     );
-    logger.info({ jid, messageId }, "sent message");
+    logger.info({ jid, messageId, hasLocation }, "sent message");
     return { messageId, toJid: jid };
   } catch (err) {
     logger.error(

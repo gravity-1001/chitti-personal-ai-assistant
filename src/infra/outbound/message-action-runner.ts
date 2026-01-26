@@ -2,12 +2,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
+import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import {
   readNumberParam,
   readStringArrayParam,
   readStringParam,
 } from "../../agents/tools/common.js";
-import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { parseReplyDirectives } from "../../auto-reply/reply/reply-directives.js";
 import { dispatchChannelMessageAction } from "../../channels/plugins/message-actions.js";
 import type {
@@ -16,33 +16,33 @@ import type {
   ChannelThreadingToolContext,
 } from "../../channels/plugins/types.js";
 import type { ClawdbotConfig } from "../../config/config.js";
+import { extensionForMime } from "../../media/mime.js";
+import { parseSlackTarget } from "../../slack/targets.js";
 import {
   isDeliverableMessageChannel,
   normalizeMessageChannel,
   type GatewayClientMode,
   type GatewayClientName,
 } from "../../utils/message-channel.js";
+import { loadWebMedia } from "../../web/media.js";
 import {
   listConfiguredMessageChannels,
   resolveMessageChannelSelection,
 } from "./channel-selection.js";
 import { applyTargetToParams } from "./channel-target.js";
-import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "./outbound-session.js";
 import type { OutboundSendDeps } from "./deliver.js";
+import { actionHasTarget, actionRequiresTarget } from "./message-action-spec.js";
 import type { MessagePollResult, MessageSendResult } from "./message.js";
 import {
   applyCrossContextDecoration,
   buildCrossContextDecoration,
-  type CrossContextDecoration,
   enforceCrossContextPolicy,
   shouldApplyCrossContextMarker,
+  type CrossContextDecoration,
 } from "./outbound-policy.js";
 import { executePollAction, executeSendAction } from "./outbound-send-service.js";
-import { actionHasTarget, actionRequiresTarget } from "./message-action-spec.js";
+import { ensureOutboundSessionEntry, resolveOutboundSessionRoute } from "./outbound-session.js";
 import { resolveChannelTarget, type ResolvedMessagingTarget } from "./target-resolver.js";
-import { loadWebMedia } from "../../web/media.js";
-import { extensionForMime } from "../../media/mime.js";
-import { parseSlackTarget } from "../../slack/targets.js";
 
 export type MessageActionRunnerGateway = {
   url?: string;
@@ -370,8 +370,12 @@ async function hydrateSendAttachmentParams(params: {
     readStringParam(params.args, "filePath", { trim: false });
   const contentTypeParam =
     readStringParam(params.args, "contentType") ?? readStringParam(params.args, "mimeType");
-  const caption = readStringParam(params.args, "caption", { allowEmpty: true })?.trim();
-  const message = readStringParam(params.args, "message", { allowEmpty: true })?.trim();
+  const caption = readStringParam(params.args, "caption", {
+    allowEmpty: true,
+  })?.trim();
+  const message = readStringParam(params.args, "message", {
+    allowEmpty: true,
+  })?.trim();
   if (!caption && message) params.args.caption = message;
 
   const rawBuffer = readStringParam(params.args, "buffer", { trim: false });
@@ -672,6 +676,48 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   const gifPlayback = readBooleanParam(params, "gifPlayback") ?? false;
   const bestEffort = readBooleanParam(params, "bestEffort");
 
+  // Extract location parameters
+  const latitude = readNumberParam(params, "latitude");
+  const longitude = readNumberParam(params, "longitude");
+  const locationName = readStringParam(params, "locationName");
+  const locationAddress = readStringParam(params, "locationAddress");
+  const locationAccuracy = readNumberParam(params, "locationAccuracy");
+
+  // Validate location coordinates if provided
+  let location:
+    | {
+        latitude: number;
+        longitude: number;
+        name?: string;
+        address?: string;
+        accuracy?: number;
+      }
+    | undefined;
+  if (latitude != null && longitude != null) {
+    // Validate latitude range: -90 to 90
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      throw new Error(`Invalid latitude: ${latitude}. Must be between -90 and 90.`);
+    }
+    // Validate longitude range: -180 to 180
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      throw new Error(`Invalid longitude: ${longitude}. Must be between -180 and 180.`);
+    }
+    // Validate accuracy if provided (must be positive)
+    if (locationAccuracy != null && (!Number.isFinite(locationAccuracy) || locationAccuracy < 0)) {
+      throw new Error(`Invalid location accuracy: ${locationAccuracy}. Must be a positive number.`);
+    }
+    location = {
+      latitude,
+      longitude,
+      name: locationName ?? undefined,
+      address: locationAddress ?? undefined,
+      accuracy: locationAccuracy ?? undefined,
+    };
+  } else if (latitude != null || longitude != null) {
+    // If only one coordinate is provided, that's an error
+    throw new Error("Both latitude and longitude are required for location messages.");
+  }
+
   const replyToId = readStringParam(params, "replyTo");
   const threadId = readStringParam(params, "threadId");
   // Slack auto-threading can inject threadTs without explicit params; mirror to that session key.
@@ -731,6 +777,7 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
     mediaUrls: mergedMediaUrls.length ? mergedMediaUrls : undefined,
     gifPlayback,
     bestEffort: bestEffort ?? undefined,
+    location,
   });
 
   return {
