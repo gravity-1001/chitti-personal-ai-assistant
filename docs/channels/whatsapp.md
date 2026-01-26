@@ -9,7 +9,7 @@ read_when:
 Status: WhatsApp Web via Baileys only. Gateway owns the session(s).
 
 ## Quick setup (beginner)
-1) Use a **separate phone number** if possible (recommended).
+1) Use a **separate phone number** if possible (recommended). See [Getting a phone number](#getting-a-phone-number-two-modes) for the difference between dedicated and personal number modes.
 2) Configure WhatsApp in `~/.clawdbot/clawdbot.json`.
 3) Run `clawdbot channels login` to scan the QR code (Linked Devices).
 4) Start the gateway.
@@ -72,7 +72,13 @@ If you want pairing instead of allowlist, set `channels.whatsapp.dmPolicy` to `p
 `clawdbot pairing approve whatsapp <code>`
 
 ### Personal number (fallback)
-Quick fallback: run Clawdbot on **your own number**. Message yourself (WhatsApp “Message yourself”) for testing so you don’t spam contacts. Expect to read verification codes on your main phone during setup and experiments. **Must enable self-chat mode.**
+Quick fallback: run Clawdbot on **your own number**. **Must enable self-chat mode.**
+
+<Note>
+**What to expect:** In personal-number mode, Clawdbot uses your own WhatsApp account. There is no separate "Clawdbot" contact - the bot replies as you. Use WhatsApp's "Message yourself" feature to chat with your bot. This is expected behavior, not a misconfiguration.
+</Note>
+
+Message yourself (WhatsApp "Message yourself") for testing so you don't spam contacts. Expect to read verification codes on your main phone during setup and experiments.
 When the wizard asks for your personal WhatsApp number, enter the phone you will message from (the owner/sender), not the assistant number.
 
 **Sample config (personal number, self-chat):**
@@ -164,7 +170,15 @@ Notes:
 
 ## WhatsApp FAQ: sending messages + pairing
 
-**Will Clawdbot message random contacts when I link WhatsApp?**  
+**Why does Clawdbot reply as me instead of appearing as a separate contact?**
+If you're running in **personal-number mode** (using your own WhatsApp number), Clawdbot uses your WhatsApp account to send replies. This means:
+- There is no separate "Clawdbot" contact in your chat list
+- You chat with yourself using WhatsApp's "Message yourself" feature
+- Replies appear as messages from your own account (self-chat)
+
+This is expected behavior. If you want a distinct bot identity, use a **dedicated number** (see [Dedicated number](#dedicated-number-recommended)) with a spare phone or eSIM.
+
+**Will Clawdbot message random contacts when I link WhatsApp?**
 No. Default DM policy is **pairing**, so unknown senders only get a pairing code and their message is **not processed**. Clawdbot only replies to chats it receives, or to sends you explicitly trigger (agent/CLI).
 
 **How does pairing work on WhatsApp?**  

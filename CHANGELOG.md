@@ -7,6 +7,7 @@ Docs: https://docs.clawd.bot
 ### Fixes
 - Gateway: harden reverse proxy handling for local-client detection and unauthenticated proxied connects. (#1795) Thanks @orlyjamie.
 - Security audit: flag loopback Control UI with auth disabled as critical. (#1795) Thanks @orlyjamie.
+- Docs: clarify WhatsApp personal-number mode UX expectations - no separate bot contact, self-chat is expected behavior. (#1980) Thanks @ashimgupta39. https://docs.clawd.bot/channels/whatsapp
 
 ## 2026.1.24-2
 
