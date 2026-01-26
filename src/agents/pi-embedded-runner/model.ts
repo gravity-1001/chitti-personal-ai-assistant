@@ -58,8 +58,12 @@ export function resolveModel(
       (entry) => normalizeProviderId(entry.provider) === normalizedProvider && entry.id === modelId,
     );
     if (inlineMatch) {
-      // Use inlineMatch.provider to look up config (preserves original key casing)
-      const providerCfg = providers[inlineMatch.provider];
+      // Find provider config using normalized key matching (handles whitespace in config keys)
+      const normalizedLookup = normalizeProviderId(inlineMatch.provider);
+      const providerCfgEntry = Object.entries(providers).find(
+        ([key]) => normalizeProviderId(key) === normalizedLookup,
+      );
+      const providerCfg = providerCfgEntry?.[1];
       // Inherit api from provider config if not set on the model itself
       const apiValue = (inlineMatch.api ??
         (providerCfg?.api as Api | undefined) ??

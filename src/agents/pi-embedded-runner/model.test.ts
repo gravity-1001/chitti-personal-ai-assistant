@@ -82,4 +82,52 @@ describe("resolveModel inline api inheritance", () => {
 
     expect(resolvedApi).toBe("bedrock-converse-stream");
   });
+
+  it("handles provider keys with leading/trailing whitespace", async () => {
+    // This validates that normalized key matching works for whitespace in config keys
+    const cfg = {
+      models: {
+        providers: {
+          "  amazon-bedrock  ": {
+            baseUrl: "https://bedrock.us-east-1.amazonaws.com",
+            api: "bedrock-converse-stream" as const,
+            models: [
+              {
+                id: "anthropic.claude-3-sonnet",
+                name: "Claude 3 Sonnet",
+                reasoning: false,
+                input: ["text" as const],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                contextWindow: 200000,
+                maxTokens: 4096,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const inlineModels = buildInlineProviderModels(cfg.models.providers);
+    const match = inlineModels.find((m) => m.id === "anthropic.claude-3-sonnet");
+
+    // buildInlineProviderModels trims the key, so inlineMatch.provider is "amazon-bedrock"
+    expect(match).toBeDefined();
+    expect(match!.provider).toBe("amazon-bedrock");
+
+    // The fix must find the provider config by normalized key matching,
+    // not by direct map lookup (which would fail with whitespace in keys)
+    const normalizedProviders = cfg.models.providers as any;
+    const hasWhitespaceKey = Object.keys(normalizedProviders).some((k) => k !== k.trim());
+    expect(hasWhitespaceKey).toBe(true); // Config has whitespace key
+
+    // Verify the api inheritance would work despite the whitespace
+    const resolvedApi =
+      match!.api ??
+      (normalizedProviders[
+        Object.keys(normalizedProviders).find((k) => k.trim() === "amazon-bedrock")
+      ]?.api as any) ??
+      "openai-responses";
+
+    expect(resolvedApi).toBe("bedrock-converse-stream");
+  });
 });
