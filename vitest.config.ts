@@ -6,8 +6,13 @@ import { defineConfig } from "vitest/config";
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 const isCI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const isWindows = process.platform === "win32";
+const isMacOS = process.platform === "darwin";
 const localWorkers = Math.max(4, Math.min(16, os.cpus().length));
-const ciWorkers = isWindows ? 2 : 3;
+// Cap CI workers: Windows/macOS get 2 (flaky worker crashes), Linux gets 3
+const ciWorkers = isWindows || isMacOS ? 2 : 3;
+
+// macOS CI needs longer teardown for native module cleanup (sqlite, chokidar)
+const macOSCI = isCI && isMacOS;
 
 export default defineConfig({
   resolve: {
@@ -18,7 +23,13 @@ export default defineConfig({
   test: {
     testTimeout: 120_000,
     hookTimeout: isWindows ? 180_000 : 120_000,
+    // Longer teardown on macOS CI for native module cleanup (node:sqlite, etc.)
+    teardownTimeout: macOSCI ? 30_000 : 10_000,
     pool: "forks",
+    // Use single fork on macOS CI to avoid worker crash during teardown
+    poolOptions: macOSCI
+      ? { forks: { singleFork: true } }
+      : undefined,
     maxWorkers: isCI ? ciWorkers : localWorkers,
     include: [
       "src/**/*.test.ts",
