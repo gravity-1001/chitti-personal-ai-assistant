@@ -457,6 +457,8 @@ importers:
 
   extensions/whatsapp: {}
 
+  extensions/whoop: {}
+
   extensions/zalo:
     dependencies:
       moltbot:
