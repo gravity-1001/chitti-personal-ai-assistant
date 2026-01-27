@@ -113,6 +113,11 @@ export type AppViewState = {
   sessionsFilterLimit: string;
   sessionsIncludeGlobal: boolean;
   sessionsIncludeUnknown: boolean;
+  analyticsLoading: boolean;
+  analyticsError: string | null;
+  analyticsData: unknown | null;
+  analyticsQuota: unknown | null;
+  analyticsDays: number;
   cronLoading: boolean;
   cronJobs: CronJob[];
   cronStatus: CronStatus | null;
