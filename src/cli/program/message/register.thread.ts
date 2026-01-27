@@ -51,4 +51,59 @@ export function registerMessageThreadCommands(message: Command, helpers: Message
     .action(async (opts) => {
       await helpers.runMessageAction("thread-reply", opts);
     });
+
+  // Telegram forum topic management commands
+  helpers
+    .withMessageBase(
+      helpers.withRequiredMessageTarget(
+        thread
+          .command("edit")
+          .description("Edit a thread/topic (Telegram forums)")
+          .requiredOption("--thread-id <id>", "Thread/topic id"),
+      ),
+    )
+    .option("--thread-name <name>", "New thread name")
+    .option("--icon-custom-emoji-id <id>", "Custom emoji id for topic icon")
+    .action(async (opts) => {
+      await helpers.runMessageAction("thread-edit", opts);
+    });
+
+  helpers
+    .withMessageBase(
+      helpers.withRequiredMessageTarget(
+        thread
+          .command("close")
+          .description("Close a thread/topic (Telegram forums)")
+          .requiredOption("--thread-id <id>", "Thread/topic id"),
+      ),
+    )
+    .action(async (opts) => {
+      await helpers.runMessageAction("thread-close", opts);
+    });
+
+  helpers
+    .withMessageBase(
+      helpers.withRequiredMessageTarget(
+        thread
+          .command("reopen")
+          .description("Reopen a closed thread/topic (Telegram forums)")
+          .requiredOption("--thread-id <id>", "Thread/topic id"),
+      ),
+    )
+    .action(async (opts) => {
+      await helpers.runMessageAction("thread-reopen", opts);
+    });
+
+  helpers
+    .withMessageBase(
+      helpers.withRequiredMessageTarget(
+        thread
+          .command("delete")
+          .description("Delete a thread/topic and all its messages (Telegram forums)")
+          .requiredOption("--thread-id <id>", "Thread/topic id"),
+      ),
+    )
+    .action(async (opts) => {
+      await helpers.runMessageAction("thread-delete", opts);
+    });
 }
