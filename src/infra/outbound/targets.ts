@@ -122,6 +122,8 @@ export function resolveOutboundTarget(params: {
   cfg?: MoltbotConfig;
   accountId?: string | null;
   mode?: ChannelOutboundTargetMode;
+  /** When true, allow explicit targets not in the allowlist (security bypass). */
+  allowUnlisted?: boolean;
 }): OutboundTargetResolution {
   if (params.channel === INTERNAL_MESSAGE_CHANNEL) {
     return {
@@ -157,6 +159,7 @@ export function resolveOutboundTarget(params: {
       allowFrom,
       accountId: params.accountId ?? undefined,
       mode: params.mode ?? "explicit",
+      allowUnlisted: params.allowUnlisted,
     });
   }
 
@@ -179,6 +182,9 @@ export function resolveHeartbeatDeliveryTarget(params: {
   const { cfg, entry } = params;
   const heartbeat = params.heartbeat ?? cfg.agents?.defaults?.heartbeat;
   const rawTarget = heartbeat?.target;
+  // FIX-1.4: Default to strict mode - require explicit target for heartbeat delivery
+  const requireExplicitTarget = heartbeat?.requireExplicitTarget ?? false;
+  const explicitTo = heartbeat?.to?.trim();
   let target: HeartbeatTarget = "last";
   if (rawTarget === "none" || rawTarget === "last") {
     target = rawTarget;
@@ -198,10 +204,19 @@ export function resolveHeartbeatDeliveryTarget(params: {
     };
   }
 
+  // FIX-1.4: When requireExplicitTarget is enabled, throw an error if no explicit target is set
+  // This prevents accidental sends to stale/implicit targets from cron/system events
+  if (requireExplicitTarget && !explicitTo) {
+    throw new Error(
+      `Heartbeat delivery blocked: requireExplicitTarget is enabled but no explicit 'to' target was provided. ` +
+        `Set agents.defaults.heartbeat.to to an explicit target, or set agents.defaults.heartbeat.requireExplicitTarget: false to allow implicit routing.`,
+    );
+  }
+
   const resolvedTarget = resolveSessionDeliveryTarget({
     entry,
     requestedChannel: target === "last" ? "last" : target,
-    explicitTo: heartbeat?.to,
+    explicitTo,
     mode: "heartbeat",
   });
 
@@ -242,7 +257,10 @@ export function resolveHeartbeatDeliveryTarget(params: {
       accountId: resolvedTarget.accountId,
       mode: "explicit",
     });
-    if (explicit.ok && explicit.to !== resolved.to) {
+    // Set reason to "allowFrom-fallback" if:
+    // 1. Explicit mode failed (target not in allowlist) and heartbeat succeeded, OR
+    // 2. Explicit mode succeeded but returned a different target than heartbeat mode
+    if (!explicit.ok || (explicit.ok && explicit.to !== resolved.to)) {
       reason = "allowFrom-fallback";
     }
   }

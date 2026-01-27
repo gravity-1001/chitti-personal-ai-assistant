@@ -193,6 +193,12 @@ export type AgentDefaultsConfig = {
      * Default: false (only the final heartbeat payload is delivered).
      */
     includeReasoning?: boolean;
+    /**
+     * When true, require an explicit target for heartbeat delivery (no implicit routing).
+     * If no explicit target is provided, heartbeat delivery fails with an error.
+     * Default: false (backwards compatible; falls back to session-derived or "last" routing).
+     */
+    requireExplicitTarget?: boolean;
   };
   /** Max concurrent agent runs across all conversations. Default: 1 (sequential). */
   maxConcurrent?: number;
@@ -204,6 +210,12 @@ export type AgentDefaultsConfig = {
     archiveAfterMinutes?: number;
     /** Default model selection for spawned sub-agents (string or {primary,fallbacks}). */
     model?: string | { primary?: string; fallbacks?: string[] };
+    /**
+     * Allow subagents to call `message send` API directly (default: false).
+     * When false, subagents must use `sessions_send` instead.
+     * Blocked attempts are logged: `[security] Subagent xxx attempted direct message send - blocked`
+     */
+    allowDirectMessageSend?: boolean;
   };
   /** Optional sandbox settings for non-main sessions. */
   sandbox?: {
