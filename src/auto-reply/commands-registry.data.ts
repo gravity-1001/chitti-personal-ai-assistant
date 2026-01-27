@@ -356,6 +356,19 @@ function buildChatCommands(): ChatCommandDefinition[] {
       category: "tools",
     }),
     defineChatCommand({
+      key: "restore_config",
+      description: "List or restore config from backup.",
+      textAlias: "/restore_config",
+      scope: "text",
+      args: [
+        {
+          name: "index",
+          description: "Backup index (0-4, 0 is most recent)",
+          type: "number",
+        },
+      ],
+    }),
+    defineChatCommand({
       key: "activation",
       nativeName: "activation",
       description: "Set group activation mode.",
