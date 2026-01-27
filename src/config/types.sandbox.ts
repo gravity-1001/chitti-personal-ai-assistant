@@ -73,3 +73,35 @@ export type SandboxPruneSettings = {
   /** Prune if older than N days (0 disables). */
   maxAgeDays?: number;
 };
+
+export type SandboxCronVisibility = "agent" | "all";
+export type SandboxCronElevated = "off" | "on" | "full";
+export type SandboxCronDelivery = "off" | "last-only" | "explicit";
+
+export type SandboxCronSettings = {
+  /**
+   * Cron visibility for sandboxed sessions.
+   * - "agent": only see/manage jobs for this agent
+   * - "all": full cron visibility (admin)
+   */
+  visibility?: SandboxCronVisibility;
+  /**
+   * Elevated gate for sandboxed cron restrictions.
+   * - "off": never bypass sandbox cron restrictions
+   * - "on": bypass when the session elevated level is on/ask/full
+   * - "full": bypass only when the session elevated level is full
+   */
+  elevated?: SandboxCronElevated;
+  /**
+   * Allow main-session cron jobs from sandboxed sessions.
+   * Default: false.
+   */
+  allowMainSessionJobs?: boolean;
+  /**
+   * Delivery policy for sandboxed cron jobs.
+   * - "off": forbid deliver/to/channel
+   * - "last-only": allow deliver to last route only (no explicit to)
+   * - "explicit": allow explicit delivery targets
+   */
+  delivery?: SandboxCronDelivery;
+};
