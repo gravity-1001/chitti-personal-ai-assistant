@@ -67,7 +67,11 @@ function formatToolOutput(value: unknown): string | null {
     try {
       text = JSON.stringify(value, null, 2);
     } catch {
-      text = String(value);
+      if (typeof value === "object" && value !== null) {
+        text = "[object]";
+      } else {
+        text = String(value as string | number | boolean | symbol | bigint);
+      }
     }
   }
   const truncated = truncateText(text, TOOL_OUTPUT_CHAR_LIMIT);
@@ -191,8 +195,7 @@ export function handleAgentEvent(host: ToolStreamHost, payload?: AgentEventPaylo
   }
 
   if (payload.stream !== "tool") return;
-  const sessionKey =
-    typeof payload.sessionKey === "string" ? payload.sessionKey : undefined;
+  const sessionKey = typeof payload.sessionKey === "string" ? payload.sessionKey : undefined;
   if (sessionKey && sessionKey !== host.sessionKey) return;
   // Fallback: only accept session-less events for the active run.
   if (!sessionKey && host.chatRunId && payload.runId !== host.chatRunId) return;
