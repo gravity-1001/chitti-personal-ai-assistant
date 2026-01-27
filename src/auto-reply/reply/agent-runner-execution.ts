@@ -37,6 +37,10 @@ import type { FollowupRun } from "./queue.js";
 import { parseReplyDirectives } from "./reply-directives.js";
 import { applyReplyTagsToPayload, isRenderablePayload } from "./reply-payloads.js";
 import type { TypingSignaler } from "./typing-mode.js";
+import {
+  handleAgentEventForStatus,
+  type StatusUpdateRunContext,
+} from "./status-updates-integration.js";
 
 export type AgentRunLoopResult =
   | {
@@ -77,6 +81,7 @@ export async function runAgentTurnWithFallback(params: {
   activeSessionStore?: Record<string, SessionEntry>;
   storePath?: string;
   resolvedVerboseLevel: VerboseLevel;
+  statusUpdateContext?: StatusUpdateRunContext;
 }): Promise<AgentRunLoopResult> {
   let didLogHeartbeatStrip = false;
   let autoCompactionCompleted = false;
@@ -300,6 +305,12 @@ export async function runAgentTurnWithFallback(params: {
                   }
                 : undefined,
             onAgentEvent: async (evt) => {
+              // ===== STATUS UPDATES: Handle agent events =====
+              if (params.statusUpdateContext) {
+                await handleAgentEventForStatus(params.statusUpdateContext, evt);
+              }
+              // ===== END STATUS UPDATES =====
+
               // Trigger typing when tools start executing.
               // Must await to ensure typing indicator starts before tool summaries are emitted.
               if (evt.stream === "tool") {

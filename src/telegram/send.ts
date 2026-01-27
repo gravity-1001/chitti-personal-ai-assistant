@@ -50,6 +50,7 @@ type TelegramSendOpts = {
   messageThreadId?: number;
   /** Inline keyboard buttons (reply markup). */
   buttons?: Array<Array<{ text: string; callback_data: string }>>;
+  isStatusMessage?: boolean;
 };
 
 type TelegramSendResult = {
@@ -66,6 +67,7 @@ type TelegramReactionOpts = {
   retry?: RetryConfig;
 };
 
+const NOT_MODIFIED_RE = /message is not modified/i;
 const PARSE_ERR_RE = /can't parse entities|parse entities|find end of the entity/i;
 const diagLogger = createSubsystemLogger("telegram/diagnostic");
 
@@ -241,6 +243,10 @@ export async function sendMessageTelegram(
   const linkPreviewEnabled = account.config.linkPreview ?? true;
   const linkPreviewOptions = linkPreviewEnabled ? undefined : { is_disabled: true };
 
+  // Status message optimization:
+  // Moved to delivery.ts to centralize logic.
+  // We no longer attempt to optimize here to avoid race conditions and split-brain logic.
+
   const sendTelegramText = async (
     rawText: string,
     params?: Record<string, unknown>,
@@ -370,7 +376,11 @@ export async function sendMessageTelegram(
     const mediaMessageId = String(result?.message_id ?? "unknown");
     const resolvedChatId = String(result?.chat?.id ?? chatId);
     if (result?.message_id) {
-      recordSentMessage(chatId, result.message_id);
+      if (opts.isStatusMessage) {
+        recordSentMessage(chatId, result.message_id, true);
+      } else {
+        recordSentMessage(chatId, result.message_id, false);
+      }
     }
     recordChannelActivity({
       channel: "telegram",
@@ -412,7 +422,11 @@ export async function sendMessageTelegram(
   const res = await sendTelegramText(text, textParams, opts.plainText);
   const messageId = String(res?.message_id ?? "unknown");
   if (res?.message_id) {
-    recordSentMessage(chatId, res.message_id);
+    if (opts.isStatusMessage) {
+      recordSentMessage(chatId, Number(res.message_id), true);
+    } else {
+      recordSentMessage(chatId, Number(res.message_id), false);
+    }
   }
   recordChannelActivity({
     channel: "telegram",
@@ -523,7 +537,6 @@ type TelegramEditOpts = {
   /** Optional config injection to avoid global loadConfig() (improves testability). */
   cfg?: ReturnType<typeof loadConfig>;
 };
-
 export async function editMessageTelegram(
   chatIdInput: string | number,
   messageIdInput: string | number,
@@ -544,6 +557,7 @@ export async function editMessageTelegram(
     retry: opts.retry,
     configRetry: account.config.retry,
     verbose: opts.verbose,
+    shouldRetry: (err) => isRecoverableTelegramNetworkError(err, { context: "send" }),
   });
   const logHttpError = createTelegramHttpLogger(cfg);
   const requestWithDiag = <T>(fn: () => Promise<T>, label?: string) =>
@@ -582,8 +596,13 @@ export async function editMessageTelegram(
     () => api.editMessageText(chatId, messageId, htmlText, editParams),
     "editMessage",
   ).catch(async (err) => {
-    // Telegram rejects malformed HTML. Fall back to plain text.
     const errText = formatErrorMessage(err);
+    // CRITICAL FIX from feat/intermittent-status2: treat 'message not modified' as success
+    if (NOT_MODIFIED_RE.test(errText)) {
+      logVerbose(`[telegram] Edit failed with 'not modified', treating as success: ${errText}`);
+      return; // Return early, treating as success
+    }
+    // Telegram rejects malformed HTML. Fall back to plain text.
     if (PARSE_ERR_RE.test(errText)) {
       if (opts.verbose) {
         console.warn(`telegram HTML parse failed, retrying as plain text: ${errText}`);

@@ -1,3 +1,4 @@
+import { sendMessageTelegram, editMessageTelegram } from "../send.js";
 import { type Bot, GrammyError, InputFile } from "grammy";
 import {
   markdownToTelegramChunks,
@@ -7,6 +8,7 @@ import {
 import { withTelegramApiErrorLogging } from "../api-logging.js";
 import { chunkMarkdownTextWithMode, type ChunkMode } from "../../auto-reply/chunk.js";
 import { splitTelegramCaption } from "../caption.js";
+import { getLastSentMessage, recordSentMessage } from "../sent-message-cache.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import type { ReplyToMode } from "../../config/config.js";
 import type { MarkdownTableMode } from "../../config/types.base.js";
@@ -31,6 +33,7 @@ export async function deliverReplies(params: {
   replies: ReplyPayload[];
   chatId: string;
   token: string;
+  accountId?: string;
   runtime: RuntimeEnv;
   bot: Bot;
   replyToMode: ReplyToMode;
@@ -88,24 +91,80 @@ export async function deliverReplies(params: {
       | undefined;
     const replyMarkup = buildInlineKeyboard(telegramData?.buttons);
     if (mediaList.length === 0) {
-      const chunks = chunkText(reply.text || "");
-      for (let i = 0; i < chunks.length; i += 1) {
-        const chunk = chunks[i];
-        if (!chunk) continue;
-        // Only attach buttons to the first chunk.
-        const shouldAttachButtons = i === 0 && replyMarkup;
-        await sendTelegramText(bot, chatId, chunk.html, runtime, {
-          replyToMessageId:
-            replyToId && (replyToMode === "all" || !hasReplied) ? replyToId : undefined,
-          messageThreadId,
-          textMode: "html",
-          plainText: chunk.text,
-          linkPreview,
-          replyMarkup: shouldAttachButtons ? replyMarkup : undefined,
-        });
-        if (replyToId && !hasReplied) {
-          hasReplied = true;
+      let sentMessageId: string | undefined = reply.editMessageId;
+
+      if (reply.editMessageId && reply.text) {
+        // Explicit edit requested via payload (local functionality)
+        try {
+          await editMessageTelegram(chatId, reply.editMessageId, reply.text, {
+            token: params.token,
+            accountId: params.accountId,
+            api: bot.api,
+          });
+          // sentMessageId is already set by initialization
+        } catch (err) {
+          console.warn(
+            `Telegram explicit edit failed, falling back to new message: ${String(err)}`,
+          );
+          sentMessageId = undefined;
         }
+      }
+
+      // Check if the previous message was a status message and try to edit it (local branch functionality).
+      if (!sentMessageId) {
+        const lastSent = getLastSentMessage(chatId);
+        const shouldEditLast =
+          lastSent?.isStatus && lastSent.messageId && Date.now() - lastSent.timestamp < 120000; // 2 min threshold
+
+        if (shouldEditLast && reply.text) {
+          const editId = String(lastSent!.messageId);
+
+          try {
+            await editMessageTelegram(chatId, editId, reply.text, {
+              token: params.token,
+              accountId: params.accountId,
+              api: bot.api,
+            });
+            sentMessageId = editId;
+          } catch (err) {
+            console.warn(
+              `Telegram status edit failed, falling back to new message: ${String(err)}`,
+            );
+            // Fall through to send new message
+          }
+        }
+      }
+      if (!sentMessageId && reply.isStatusMessage && reply.text) {
+        const result = await sendMessageTelegram(chatId, reply.text, {
+          token: params.token,
+          accountId: params.accountId,
+          api: bot.api,
+          isStatusMessage: true,
+          messageThreadId,
+          buttons: telegramData?.buttons,
+        });
+        sentMessageId = result.messageId;
+      } else if (!sentMessageId) {
+        const chunks = chunkText(reply.text || "");
+        for (const chunk of chunks) {
+          const msgId = await sendTelegramText(bot, chatId, chunk.html, runtime, {
+            replyToMessageId:
+              replyToId && (replyToMode === "all" || !hasReplied) ? replyToId : undefined,
+            messageThreadId,
+            textMode: "html",
+            plainText: chunk.text,
+            linkPreview,
+          });
+          if (msgId) sentMessageId = String(msgId);
+          if (replyToId && !hasReplied) {
+            hasReplied = true;
+          }
+        }
+      }
+
+      // Record the message state for next time
+      if (sentMessageId) {
+        recordSentMessage(chatId, Number(sentMessageId), !!reply.isStatusMessage);
       }
       continue;
     }
