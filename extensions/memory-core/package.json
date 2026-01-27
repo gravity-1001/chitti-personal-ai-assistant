@@ -8,6 +8,9 @@
       "./index.ts"
     ]
   },
+  "devDependencies": {
+    "moltbot": "workspace:*"
+  },
   "peerDependencies": {
     "moltbot": ">=2026.1.26"
   }

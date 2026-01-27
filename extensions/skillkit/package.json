@@ -1,0 +1,20 @@
+{
+  "name": "@moltbot/skillkit",
+  "version": "2026.1.27",
+  "type": "module",
+  "description": "SkillKit integration for Moltbot - Universal AI agent skills management",
+  "moltbot": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "dependencies": {
+    "skillkit": "^1.7.2"
+  },
+  "devDependencies": {
+    "moltbot": "workspace:*"
+  },
+  "peerDependencies": {
+    "moltbot": ">=2026.1.26"
+  }
+}
