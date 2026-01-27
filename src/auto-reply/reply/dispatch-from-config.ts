@@ -11,7 +11,7 @@ import {
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { getReplyFromConfig } from "../reply.js";
 import type { FinalizedMsgContext } from "../templating.js";
-import type { GetReplyOptions, ReplyPayload } from "../types.js";
+import type { GetReplyOptions, ReplyPayload, ReplyUsage } from "../types.js";
 import { formatAbortReplyText, tryFastAbortFromMessage } from "./abort.js";
 import { shouldSkipDuplicateInbound } from "./inbound-dedupe.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
@@ -266,10 +266,18 @@ export async function dispatchReplyFromConfig(params: {
       return { queuedFinal, counts };
     }
 
+    // Mutable ref to capture usage stats from the agent run
+    const usageRef: { value?: ReplyUsage } = {};
+
     const replyResult = await (params.replyResolver ?? getReplyFromConfig)(
       ctx,
       {
         ...params.replyOptions,
+        onUsageAvailable: (usage) => {
+          usageRef.value = usage;
+          // Also call the original callback if provided
+          params.replyOptions?.onUsageAvailable?.(usage);
+        },
         onBlockReply: (payload: ReplyPayload, context) => {
           const run = async () => {
             const ttsPayload = await maybeApplyTtsToPayload({
@@ -331,6 +339,56 @@ export async function dispatchReplyFromConfig(params: {
 
     const counts = dispatcher.getQueuedCounts();
     counts.final += routedFinalCount;
+
+    // Trigger message_sent hook for final replies with usage stats
+    if (hookRunner?.hasHooks("message_sent") && replies.length > 0) {
+      const targetSessionKey =
+        ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
+      const agentSessionKey = (targetSessionKey ?? ctx.SessionKey)?.trim();
+      const agentId = agentSessionKey
+        ? resolveSessionAgentId({ sessionKey: agentSessionKey, config: cfg })
+        : undefined;
+      const channelId = (ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider ?? "").toLowerCase();
+      const conversationId = ctx.OriginatingTo ?? ctx.To ?? ctx.From ?? undefined;
+
+      // Get captured usage stats from the agent run
+      const usage = usageRef.value;
+
+      for (const reply of replies) {
+        void hookRunner
+          .runMessageSent(
+            {
+              to: conversationId ?? "",
+              content: reply.text ?? "",
+              success: queuedFinal,
+              // Include usage stats if available
+              usage: usage
+                ? {
+                    inputTokens: usage.inputTokens,
+                    outputTokens: usage.outputTokens,
+                    totalTokens: usage.totalTokens,
+                    cacheReadTokens: usage.cacheReadTokens,
+                    cacheCreationTokens: usage.cacheWriteTokens,
+                    model: usage.model,
+                    provider: usage.provider,
+                  }
+                : undefined,
+              durationMs: usage?.durationMs,
+            },
+            {
+              channelId,
+              accountId: ctx.AccountId,
+              conversationId,
+              sessionKey: agentSessionKey,
+              agentId,
+            },
+          )
+          .catch((err) => {
+            logVerbose(`dispatch-from-config: message_sent hook failed: ${String(err)}`);
+          });
+      }
+    }
+
     recordProcessed("completed");
     markIdle("message_completed");
     return { queuedFinal, counts };
