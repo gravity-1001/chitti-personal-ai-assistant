@@ -48,6 +48,7 @@ export type ChannelSetupInput = {
   groupChannels?: string[];
   dmAllowlist?: string[];
   autoDiscoverChannels?: boolean;
+  emailAddress?: string;
 };
 
 export type ChannelStatusIssue = {
@@ -139,6 +140,7 @@ export type ChannelAccountSnapshot = {
   audit?: unknown;
   application?: unknown;
   bot?: unknown;
+  emailAddress?: string | null;
 };
 
 export type ChannelLogSink = {
