@@ -5,7 +5,13 @@ import {
   resolveCopilotApiToken,
 } from "../providers/github-copilot-token.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
-import { resolveAwsSdkEnvVarName, resolveEnvApiKey } from "./model-auth.js";
+import {
+  resolveAwsSdkEnvVarName,
+  resolveEnvApiKey,
+  resolveAzureOpenAIEndpoint,
+  resolveAzureOpenAIApiVersion,
+  resolveAzureOpenAIDeployment,
+} from "./model-auth.js";
 import { discoverBedrockModels } from "./bedrock-discovery.js";
 import {
   buildSyntheticModelDefinition,
@@ -359,6 +365,57 @@ async function buildOllamaProvider(): Promise<ProviderConfig> {
   };
 }
 
+export async function resolveImplicitAzureOpenAIProvider(params: {
+  agentDir: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<ProviderConfig | null> {
+  const env = params.env ?? process.env;
+
+  const endpoint = resolveAzureOpenAIEndpoint(env);
+  const deployment = resolveAzureOpenAIDeployment(env);
+  const apiVersion = resolveAzureOpenAIApiVersion(env);
+  const authStore = ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false });
+  const apiKey =
+    resolveEnvApiKeyVarName("azure-openai") ??
+    resolveApiKeyFromProfiles({ provider: "azure-openai", store: authStore });
+
+  if (!endpoint || !deployment || !apiKey) {
+    return null;
+  }
+
+  // Construct Azure-compatible baseUrl
+  // Azure format: https://{resource}.openai.azure.com/openai/deployments/{deployment}?api-version={version}
+  const baseUrl = `${endpoint}/openai/deployments/${deployment}`;
+
+  // Create model definition for the Azure deployment
+  const models: ModelDefinitionConfig[] = [
+    {
+      id: deployment,
+      name: `Azure ${deployment}`,
+      reasoning: deployment.toLowerCase().includes("o1") || deployment.toLowerCase().includes("o3"),
+      input: deployment.toLowerCase().includes("vision") ? ["text", "image"] : ["text"],
+      cost: {
+        input: 10,
+        output: 30,
+        cacheRead: 2.5,
+        cacheWrite: 12.5,
+      },
+      contextWindow: 200000,
+      maxTokens: 16384,
+    },
+  ];
+
+  return {
+    baseUrl: `${baseUrl}?api-version=${apiVersion}`,
+    apiKey,
+    api: "openai-completions",
+    headers: {
+      "api-key": apiKey,
+    },
+    models,
+  };
+}
+
 export async function resolveImplicitProviders(params: {
   agentDir: string;
 }): Promise<ModelsConfig["providers"]> {
@@ -416,6 +473,12 @@ export async function resolveImplicitProviders(params: {
     resolveApiKeyFromProfiles({ provider: "ollama", store: authStore });
   if (ollamaKey) {
     providers.ollama = { ...(await buildOllamaProvider()), apiKey: ollamaKey };
+  }
+
+  // Azure OpenAI provider - auto-discover from environment variables
+  const azureProvider = await resolveImplicitAzureOpenAIProvider(params);
+  if (azureProvider) {
+    providers["azure-openai"] = azureProvider;
   }
 
   return providers;

@@ -271,6 +271,7 @@ export function resolveEnvApiKey(provider: string): EnvApiKeyResult | null {
 
   const envMap: Record<string, string> = {
     openai: "OPENAI_API_KEY",
+    "azure-openai": "AZURE_OPENAI_API_KEY",
     google: "GEMINI_API_KEY",
     groq: "GROQ_API_KEY",
     deepgram: "DEEPGRAM_API_KEY",
@@ -289,6 +290,18 @@ export function resolveEnvApiKey(provider: string): EnvApiKeyResult | null {
   const envVar = envMap[normalized];
   if (!envVar) return null;
   return pick(envVar);
+}
+
+export function resolveAzureOpenAIEndpoint(env = process.env): string | undefined {
+  return env.AZURE_OPENAI_ENDPOINT?.trim() || undefined;
+}
+
+export function resolveAzureOpenAIApiVersion(env = process.env): string {
+  return env.AZURE_OPENAI_API_VERSION?.trim() || "2024-08-01-preview";
+}
+
+export function resolveAzureOpenAIDeployment(env = process.env): string | undefined {
+  return env.AZURE_OPENAI_DEPLOYMENT?.trim() || undefined;
 }
 
 export function resolveModelAuthMode(
